@@ -32,10 +32,13 @@
       <a href="#sizes">Size guide</a>
     </nav>
     <div class="head-actions">
+      <button class="icon-btn" id="sound" aria-label="Sounds" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500h3.500L12 5.500v13l-4.500-4H4z"/><path class="waves" d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/><path class="muted" d="M16 9.500l5 5M21 9.500l-5 5"/></svg>
+      </button>
       <button class="icon-btn" id="open-search" aria-label="Search products">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>
       </button>
-      <button class="icon-btn list-btn" id="open-list" aria-label="Baby list">
+      <button class="icon-btn list-btn" id="open-list" aria-label="Favourites">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5C5 15.5 2.5 12 2.5 8.5A4.8 4.8 0 0 1 12 7a4.8 4.8 0 0 1 9.5 1.5c0 3.500-2.5 7-9.5 12z"/></svg><span id="list-count">0</span>
       </button>
       <button class="bag-btn" id="open-bag">Bag <span class="bag-count" id="bag-count">0</span></button>
@@ -75,7 +78,6 @@
     <div class="offer-cards" id="offer-cards"></div>
     <div class="dock" role="group" aria-label="Offers controls">
       <button class="dock-turn" data-turn-offer="-1" aria-label="Previous offer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.500l-6.500 6.500 6.500 6.500"/></svg></button>
-      <button class="dock-play" id="offer-pause" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.500v11M15 6.500v11"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.500l8.500 5.500L9 17.500z"/></svg></button>
       <button class="dock-turn" data-turn-offer="1" aria-label="Next offer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 5.500l6.500 6.500-6.500 6.500"/></svg></button>
     </div>
   </section>
@@ -150,7 +152,7 @@
   <section class="listing" data-tint="sky" id="baby-list" aria-labelledby="listing-title">
     <div class="wrap listing-row">
       <div><h2 id="listing-title">One list for everyone who asks</h2><p>Tap the hearts as you browse, add your due date, and send family a single link. They see exactly what you’d like, in the colour you picked.</p></div>
-      <button class="btn" id="start-list">Open your baby list</button>
+      <button class="btn" id="start-list">Open your list</button>
     </div>
   </section>
 
@@ -258,6 +260,7 @@
 
 <script src="products.js"></script>
 <script src="hero.js"></script>
+<script src="sounds.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

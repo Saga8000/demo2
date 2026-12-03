@@ -148,7 +148,55 @@
       drop.animate([{ transform: "translate(-50%, -50%) scale(.3)", opacity: 1 }, { transform: `translate(calc(-50% + ${Math.cos(turn) * far}px), calc(-50% + ${Math.sin(turn) * far - 25}px)) scale(1)`, opacity: 0 }], { duration: 650 + Math.random() * 300, easing: "cubic-bezier(.1, .7, .4, 1)", fill: "forwards" }).finished.then(() => drop.remove(), () => drop.remove());
     }
   };
-  tapeEl.addEventListener("input", e => { setTape(+e.target.value); burst(); });
+  // The clothes on the line are pushed along by the tape, then swing until they hang still. Each has its own weight.
+  const clothes = [...$$("#clothesline .sway")].map((el, i) => ({ el, lean: 0, speed: 0, pull: i ? 46 : 30, drag: i ? 1.7 : 1.3 }));
+  const swing = { running: false, then: 0 };
+  function moveClothes(now) {
+    const dt = Math.max(0, Math.min(.03, (now - swing.then) / 1000));
+    swing.then = now;
+    let busy = false;
+    clothes.forEach(g => {
+      g.speed += (-g.lean * g.pull - g.speed * g.drag) * dt;
+      g.lean += g.speed * dt;
+      if (Math.abs(g.lean) < .05 && Math.abs(g.speed) < .4) g.lean = g.speed = 0; else busy = true;
+      g.el.style.rotate = g.lean ? `${g.lean}deg` : "";
+    });
+    sound.sway("clothes", Math.max(...clothes.map(g => Math.abs(g.speed))) / 110 - .08, -clothes[0].lean / 30);
+    swing.running = busy;
+    if (busy) requestAnimationFrame(moveClothes);
+  }
+  function pushClothes(by) { // degrees per second; to the right is positive
+    if (still.matches) return;
+    clothes.forEach(g => {
+      const most = Math.sqrt(Math.max(0, 18 ** 2 - g.lean ** 2) * g.pull); // never swings past 18 degrees
+      g.speed = Math.max(-most, Math.min(most, g.speed - by));
+    });
+    if (!swing.running) { swing.running = true; swing.then = performance.now(); requestAnimationFrame(moveClothes); }
+  }
+  // Dragging clicks once for every centimetre passed, so the sound keeps the speed of the hand. A jump rolls there by itself.
+  let grip = null, size = +tapeEl.value;
+  const markAt = e => { const r = tapeEl.getBoundingClientRect(); return Math.round(Math.max(0, Math.min(1, (e.clientX - r.left - 36) / (r.width - 72))) * span); };
+  tapeEl.addEventListener("pointerdown", e => { grip = { mark: markAt(e), moved: false }; });
+  tapeEl.addEventListener("pointermove", e => {
+    if (!grip) return;
+    const mark = markAt(e);
+    if (mark === grip.mark) return;
+    pushClothes((mark - grip.mark) * 13);
+    grip.way = Math.sign(mark - grip.mark);
+    grip.mark = mark; grip.moved = true;
+    sound("click", .8);
+  });
+  ["pointerup", "pointercancel"].forEach(t => addEventListener(t, () => {
+    if (grip?.moved) pushClothes(grip.way * 35); // put down: the clothes carry on
+    grip = null;
+  }));
+  tapeEl.addEventListener("input", e => {
+    const now = +e.target.value, steps = Math.abs(now - size);
+    if (!grip?.moved) pushClothes(Math.sign(now - size) * (40 + steps * 18));
+    size = now;
+    setTape(now); burst();
+    if (grip?.moved) sound("lock"); else sound.roll(steps * 6, .16 + steps * .07);
+  });
   tapeEl.addEventListener("pointermove", e => {
     const r = thumb.getBoundingClientRect();
     thumb.classList.toggle("near", e.pointerType === "mouse" && Math.abs(e.clientX - r.x - r.width / 2) < r.width / 2 + 6);
@@ -186,7 +234,7 @@
     const c = state.color && p.colors?.includes(state.color) ? state.color : colorOf(p);
     return `<article class="card${big ? " big" : ""}" data-id="${p.id}" data-shown="${c || ""}">
       <div class="tile"><img class="main" src="${src(p, c, 1, !big)}" alt="${alt(p, c)}" width="480" height="596" loading="lazy">${offOf(p) ? `<span class="off">${offOf(p)}% off</span>` : ""}</div>
-      <button class="icon-btn save" aria-pressed="${onList(p.id)}" aria-label="Add ${p.name} to your baby list">${HEART}</button>
+      <button class="icon-btn save" aria-pressed="${onList(p.id)}" aria-label="Add ${p.name} to your favourites">${HEART}</button>
       <div class="card-info"><h3><button data-open>${p.name}</button></h3>${priceTag(p)}
       <span class="card-sizes">${sizeText(p)}</span>${swatches(p, c)}</div></article>`;
   }
@@ -369,7 +417,7 @@
       note.className = "size-note";
       note.textContent = `Usually ${SIZES.find(s => s.cm === pickedSize()).age.toLowerCase()}`;
     };
-    const showList = () => { listBtn.textContent = onList(p.id) ? "Remove from baby list" : "Add to baby list"; };
+    const showList = () => { listBtn.textContent = onList(p.id) ? "Remove from favourites" : "Add to favourites"; };
 
     stage.addEventListener("scroll", () => { const i = Math.round(stage.scrollLeft / stage.clientWidth); if (i !== at && views[i]) { at = i; mark(); } });
     stage.addEventListener("click", e => { const s = e.target.closest(".slide"); if (s) { aim(s, e); s.classList.toggle("in"); } });
@@ -393,6 +441,7 @@
     form.addEventListener("submit", e => {
       e.preventDefault();
       if (p.sizes && !pickedSize()) {
+        sound("error");
         note.className = "size-note err";
         note.textContent = "Choose a length to add this to your bag";
         form.querySelector("[name=size]").focus();
@@ -435,7 +484,7 @@
     store("plumkin2-list", list);
     $("#list-count").textContent = list.items.length;
     badge("list", list.items.length);
-    $("#open-list").setAttribute("aria-label", `Baby list, ${list.items.length} ${list.items.length === 1 ? "item" : "items"}`);
+    $("#open-list").setAttribute("aria-label", `Favourites, ${list.items.length} ${list.items.length === 1 ? "item" : "items"}`);
     $$(".card").forEach(el => el.querySelector(".save").setAttribute("aria-pressed", onList(el.dataset.id)));
     if (pd.open) pd.refreshList();
   }
@@ -443,7 +492,8 @@
     if (onList(p.id)) list.items = list.items.filter(i => i.id !== p.id);
     else list.items.push({ id: p.id, color: validColor(p, color) });
     saveList();
-    toast(onList(p.id) ? `Added ${p.name} to your baby list` : `Removed ${p.name} from your baby list`);
+    sound(onList(p.id) ? "love" : "remove");
+    toast(onList(p.id) ? `Added ${p.name} to your favourites` : `Removed ${p.name} from your favourites`);
   }
   const niceDate = d => /^\d{4}-\d\d-\d\d$/.test(d) && !isNaN(new Date(d)) ? new Date(`${d}T12:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "";
   const listLink = () => {
@@ -460,18 +510,23 @@
         <div><h3>${p.name}</h3><p>${i.color ? `${COLORS[i.color].name}, ` : ""}${i.color ? sizeText(p).replace("From", "from").replace("One", "one") : sizeText(p)}</p>
         <div class="row-actions"><button class="link" data-see="${p.id}" data-c="${i.color || ""}">${guest ? "Buy this gift" : "See details"}</button>${guest ? "" : `<button class="link" data-drop="${p.id}" aria-label="Remove ${p.name}">Remove</button>`}</div></div>${priceTag(p)}</li>`;
     }).join("");
-    const title = guest ? (guest.name ? `${esc(guest.name)}’s baby list` : "A baby list for you") : "Your baby list";
+    const title = guest ? (guest.name ? `${esc(guest.name)}’s baby list` : "A baby list for you") : "Your favourites";
     const intro = guest ? `<p>${niceDate(guest.due) ? `Baby is due on ${niceDate(guest.due)}. ` : ""}Pick a gift and we’ll wrap it if you like.</p>`
-      : `<p>Collect what you need, then send one link to family and friends.</p>
+      : "";
+    const sharing = guest || !rows ? "" : `<details class="list-share" ${shareOpen ? "open" : ""}><summary>Share as a baby list</summary><p>Send one link to family and friends so they can pick a gift.</p>
          <div class="list-form"><div class="field"><label for="list-name">Your name</label><input id="list-name" maxlength="40" autocomplete="given-name" value="${esc(list.name)}"></div>
-         <div class="field"><label for="list-due">Due date</label><input id="list-due" type="date" value="${esc(list.due)}"></div></div>`;
+         <div class="field"><label for="list-due">Due date</label><input id="list-due" type="date" value="${esc(list.due)}"></div></div>
+         <button class="btn btn-line" data-share>Copy link to share</button><div class="share-out" hidden><label for="share-url">Copy this link</label><input id="share-url" readonly></div></details>`;
+    const total = l.items.reduce((n, i) => n + priceOf(byId(i.id)), 0), n = l.items.length;
     listEl.innerHTML = `<div class="bag-head"><h2 id="list-title">${title}</h2><button class="icon-btn" data-close aria-label="Close list">${CLOSE}</button></div>
-      <div class="list-body">${intro}${rows ? `<ul class="bag-items">${rows}</ul>` : `<p class="list-empty">Nothing here yet. Select the heart on anything in the shop to add it.</p>`}</div>
-      ${guest ? "" : `<div class="bag-foot"><button class="btn" data-share ${rows ? "" : "disabled"}>Copy link to share</button><div class="share-out" hidden><label for="share-url">Copy this link</label><input id="share-url" readonly></div></div>`}`;
+      <div class="list-body">${intro}${rows ? `<ul class="bag-items">${rows}</ul>` : `<div class="bag-msg"><img src="img/bear-rosy-s.webp" alt=""><h3>No favourites yet</h3><p>Tap the heart on anything in the shop and it will be kept here.</p><button class="btn" data-browse>See the shop</button></div>`}${sharing}</div>
+      ${guest || !rows ? "" : `<div class="bag-foot"><div class="total"><span>Total for ${n} ${n === 1 ? "item" : "items"}</span><span>${money(total)}</span></div><button class="btn" data-buy-list>Check out</button></div>`}`;
   }
-  function openList() { renderList(); listEl.showModal(); }
+  let shareOpen = false;
+  function openList(share = false) { shareOpen = share; renderList(); listEl.showModal(); }
   $("#open-list").addEventListener("click", () => { guest = null; openList(); });
-  $("#start-list").addEventListener("click", () => { guest = null; openList(); });
+  $("#start-list").addEventListener("click", () => { guest = null; openList(true); });
+  listEl.addEventListener("toggle", e => { if (e.target.matches(".list-share")) shareOpen = e.target.open; }, true);
   listEl.addEventListener("input", e => {
     if (e.target.id === "list-name") list.name = e.target.value;
     if (e.target.id === "list-due") list.due = e.target.value;
@@ -480,7 +535,13 @@
   listEl.addEventListener("click", async e => {
     const see = e.target.closest("[data-see]"), drop = e.target.closest("[data-drop]"), share = e.target.closest("[data-share]");
     if (see) { listEl.close(); openProduct(byId(see.dataset.see), see.dataset.c); }
-    if (drop) { list.items = list.items.filter(i => i.id !== drop.dataset.drop); saveList(); renderList(); listEl.querySelector("[data-close]").focus(); }
+    if (drop) { sound("remove"); list.items = list.items.filter(i => i.id !== drop.dataset.drop); saveList(); renderList(); listEl.querySelector("[data-close]").focus(); }
+    if (e.target.closest("[data-browse]")) browse(listEl);
+    if (e.target.closest("[data-buy-list]")) {
+      // Anything already in the bag stays as it is, so checking out twice doesn't double the order.
+      list.items.filter(i => !bag.some(l => l.id === i.id)).forEach(i => bag.push({ id: i.id, color: i.color || null, size: null, qty: 1 }));
+      saveBag(); listEl.close(); openBag(); sound("add");
+    }
     if (share) {
       const url = listLink();
       try { await navigator.clipboard.writeText(url); share.textContent = "Link copied"; }
@@ -490,15 +551,21 @@
   listEl.addEventListener("close", () => { if (guest && !pd.open) setHash(""); });
 
   /* ---------- Bag ---------- */
+  function browse(dialog) {
+    dialog.close();
+    $("#shop").scrollIntoView({ behavior: still.matches ? "auto" : "smooth" });
+  }
+  const noSize = l => l.id !== BOX.id && byId(l.id).sizes && !byId(l.id).sizes.includes(+l.size);
   const bagEl = $("#bag");
   const okLine = l => l && l.qty > 0 && (l.id === BOX.id || (byId(l.id) && (!byId(l.id).colors || byId(l.id).colors.includes(l.color))));
   let bag = load("plumkin2-bag", []).filter(okLine);
   const gift = { on: false, note: "", ...load("plumkin2-gift", {}) };
-  let finished = false;
+  let finished = false, sizeAsked = false; // sizeAsked: check out was pressed with a size missing
 
   function addLine(line) {
     const hit = bag.find(l => l.id === line.id && l.color === line.color && l.size === line.size);
     if (hit) hit.qty++; else bag.push({ ...line, qty: 1 });
+    sound("add");
     saveBag();
     inflate($(`#bag-body .bag-items li:nth-child(${bag.indexOf(hit) + 1 || bag.length}) .bag-thumb`));
     inflate($("#bag-count"));
@@ -540,32 +607,59 @@
     }
     const { sub, left, ship, wrap, total } = bagSums();
     const saving = bag.reduce((n, l) => n + lineInfo(l).saved, 0);
+    const pick = (i, key, label, options) => `<select data-line="${i}" data-key="${key}" aria-label="${label}" ${key === "size" && noSize(bag[i]) ? `class="need" ${sizeAsked ? 'aria-invalid="true"' : ""}` : ""}>${options}</select>`;
     const row = (l, i) => {
-      const x = lineInfo(l);
-      return `<li><div class="bag-thumb"><img src="${x.img}" alt=""></div><div><h3>${x.name}</h3><p>${x.meta}</p>
-        <div class="qty"><button data-i="${i}" data-d="-1" aria-label="${l.qty > 1 ? "One fewer" : "Remove"}: ${x.name}">−</button><span>${l.qty}</span><button data-i="${i}" data-d="1" aria-label="One more: ${x.name}">+</button></div></div>
+      const x = lineInfo(l), p = l.id !== BOX.id && byId(l.id);
+      const colors = p && p.colors?.length > 1 && pick(i, "color", `Colour of ${x.name}`, p.colors.map(c => `<option value="${c}" ${c === l.color ? "selected" : ""}>${COLORS[c].name}</option>`).join(""));
+      const sizes = p && p.sizes && pick(i, "size", `Size of ${x.name}`, `${noSize(l) ? '<option value="">Choose size</option>' : ""}${p.sizes.map(s => `<option value="${s}" ${s === +l.size ? "selected" : ""}>${s} cm</option>`).join("")}`);
+      return `<li><div class="bag-thumb"><img src="${x.img}" alt=""></div><div><h3>${x.name}</h3>${colors || sizes ? `<div class="line-edit">${colors || ""}${sizes || ""}</div>` : `<p>${x.meta}</p>`}
+        <div class="qty"><button data-i="${i}" data-d="-1" aria-label="${l.qty > 1 ? "One fewer" : "Remove"}: ${x.name}">−</button><span>${l.qty}</span><button data-i="${i}" data-d="1" aria-label="One more: ${x.name}">+</button><button class="link" data-out="${i}" aria-label="Remove ${x.name}">Remove</button></div></div>
         ${x.tag}</li>`;
     };
+    const scrolled = body.querySelector(".bag-scroll")?.scrollTop || 0;
     body.innerHTML = `<div class="bag-ship"><p>${left > 0 ? `Add ${money(left)} more for free delivery` : "Your delivery is free"}</p><div class="meter"><i style="width:${Math.min(100, sub / FREE_DELIVERY * 100)}%"></i></div></div>
       <div class="bag-scroll"><ul class="bag-items">${bag.map(row).join("")}</ul>
+      <button class="btn btn-line add-more" data-more>Add more products</button>
       <div class="gift"><label class="check"><input type="checkbox" id="gift-on" ${gift.on ? "checked" : ""}><span>Gift wrap this order, ${money(GIFT_WRAP)}</span></label>
       ${gift.on ? `<label for="gift-note">Message for the card</label><textarea id="gift-note" rows="2" maxlength="200">${esc(gift.note)}</textarea>` : ""}</div></div>
       <div class="bag-foot"><div><span>Subtotal</span><span>${money(sub)}</span></div>${wrap ? `<div><span>Gift wrap</span><span>${money(wrap)}</span></div>` : ""}<div><span>Delivery</span><span>${ship ? money(ship) : "Free"}</span></div>
-      <div class="total"><span>Total</span><span>${money(total)}</span></div>${saving ? `<p class="saving">You’re saving ${money(saving)} with today’s offers</p>` : ""}<a class="btn" data-checkout href="${esc(orderLink())}" target="_blank" rel="noopener">Check out on WhatsApp</a></div>`;
+      <div class="total"><span>Total</span><span>${money(total)}</span></div>${saving ? `<p class="saving">You’re saving ${money(saving)} with today’s offers</p>` : ""}<p class="size-note err" id="bag-err" role="alert">${sizeAsked && bag.some(noSize) ? "Choose a size for the items marked above" : ""}</p><a class="btn" data-checkout href="${esc(orderLink())}" target="_blank" rel="noopener">Check out on WhatsApp</a></div>`;
+    body.querySelector(".bag-scroll").scrollTop = scrolled;
   }
-  function openBag() { finished = false; renderBag(); bagEl.showModal(); }
+  function openBag() { finished = sizeAsked = false; renderBag(); bagEl.showModal(); }
   $("#open-bag").addEventListener("click", openBag);
   $("#bag-body").addEventListener("change", e => { if (e.target.id === "gift-on") { gift.on = e.target.checked; store("plumkin2-gift", gift); renderBag(); $(gift.on ? "#gift-note" : "#gift-on").focus(); } });
+  $("#bag-body").addEventListener("change", e => {
+    const { line, key } = e.target.dataset;
+    if (!key) return;
+    const l = bag[line];
+    l[key] = key === "size" ? +e.target.value || null : e.target.value;
+    const twin = bag.find(o => o !== l && o.id === l.id && o.color === l.color && o.size === l.size);
+    if (twin) { twin.qty += l.qty; bag.splice(line, 1); }
+    saveBag();
+    $(`#bag-body [data-line="${twin ? bag.indexOf(twin) : line}"][data-key="${key}"]`).focus();
+  });
   $("#bag-body").addEventListener("input", e => { if (e.target.id === "gift-note") { gift.note = e.target.value; store("plumkin2-gift", gift); } });
   $("#bag-body").addEventListener("click", e => {
     const step = e.target.closest("[data-d]");
     if (step) {
       const { i, d } = step.dataset;
       bag[i].qty += +d;
+      sound(d > 0 ? "more" : bag[i].qty ? "less" : "remove");
       if (bag[i].qty < 1) bag.splice(i, 1);
       saveBag();
       ($(`#bag-body [data-i="${i}"][data-d="${d}"]`) || bagEl.querySelector("[data-close]")).focus();
+    } else if (e.target.closest("[data-out]")) {
+      sound("remove");
+      bag.splice(e.target.dataset.out, 1); saveBag(); bagEl.querySelector("[data-close]").focus();
+    } else if (e.target.closest("[data-more]")) {
+      browse(bagEl);
+    } else if (e.target.closest("[data-checkout]") && bag.some(noSize)) {
+      e.preventDefault();
+      sound("error");
+      sizeAsked = true; renderBag(); $("#bag-body .need").focus();
     } else if (e.target.closest("[data-checkout]")) {
+      sound("done");
       e.target.closest("a").href = orderLink(); // includes a card message typed just now
       setTimeout(() => { finished = true; renderBag(); $("#bag-body .btn").focus(); }); // once the link has opened
     } else if (e.target.closest("[data-sent]")) {
@@ -653,8 +747,8 @@
   const HOLD = 2.8; // seconds each offer stays in the middle
   const offersEl = $("#offer-cards");
   // at is the position now and goal the offer to settle on; both keep counting up, so it repeats for ever.
-  const reel = { at: 0, goal: 0, speed: 0, held: 0, paused: false, seen: false, drag: null, dragged: false, then: 0 };
-  const turnOffer = by => { reel.goal += by; reel.held = 0; };
+  const reel = { at: 0, goal: 0, speed: 0, held: 0, seen: false, drag: null, dragged: false, then: 0, was: 0, byHand: false };
+  const turnOffer = by => { reel.goal += by; reel.held = 0; reel.byHand = true; };
   const away = (i, at) => { const n = deals.length, d = (((i - at) % n) + n) % n; return d >= n / 2 ? d - n : d; };
   function drawOffers() {
     const w = offersEl.firstElementChild.offsetWidth, middle = Math.round(reel.at);
@@ -666,19 +760,26 @@
       el.classList.toggle("on", away(i, middle) === 0 && far < .25);
     });
   }
+  function hearOffers(dt) { // only when someone moved them, never for the turns they take alone
+    const fast = reel.drag?.moved ? Math.abs(reel.at - reel.was) / Math.max(.001, dt) : Math.abs(reel.speed);
+    if (reel.byHand) sound.sway("offers", fast / 5 - .03, reel.at > reel.was ? -.3 : .3);
+    if (reel.byHand && Math.round(reel.at) !== Math.round(reel.was)) sound.peg(fast / 6);
+    reel.was = reel.at;
+  }
   function moveOffers(now) {
     if (!reel.seen) return;
     const dt = Math.min(.04, (now - reel.then) / 1000);
     reel.then = now;
     if (!reel.drag?.moved) {
-      const wait = reel.paused || still.matches || reel.drag || $("dialog[open]") || offersEl.querySelector(".slot.on:hover, :focus-visible");
-      if (!wait && (reel.held += dt) > HOLD) turnOffer(1);
+      const wait = still.matches || reel.drag || $("dialog[open]") || offersEl.querySelector(".slot.on:hover, :focus-visible");
+      if (!wait && (reel.held += dt) > HOLD) { turnOffer(1); reel.byHand = false; }
       if (still.matches) { reel.at = reel.goal; reel.speed = 0; }
       else {
         reel.speed += ((reel.goal - reel.at) * 70 - reel.speed * 13) * dt;
         reel.at += reel.speed * dt;
       }
     }
+    hearOffers(dt);
     drawOffers();
     requestAnimationFrame(moveOffers);
   }
@@ -693,7 +794,7 @@
   offersEl.addEventListener("pointermove", e => {
     const d = reel.drag;
     if (!d || d.id !== e.pointerId) return;
-    if (!d.moved && Math.abs(e.clientX - d.x) > 6) { d.moved = reel.dragged = true; offersEl.setPointerCapture(d.id); offersEl.classList.add("dragging"); }
+    if (!d.moved && Math.abs(e.clientX - d.x) > 6) { d.moved = reel.dragged = reel.byHand = true; offersEl.setPointerCapture(d.id); offersEl.classList.add("dragging"); }
     if (!d.moved) return;
     reel.at = d.at - (e.clientX - d.x) / (offersEl.firstElementChild.offsetWidth * 1.06);
     d.v = d.v * .5 + (d.last - e.clientX) / Math.max(1, e.timeStamp - d.t) * .5; // px per ms
@@ -719,9 +820,7 @@
   });
   offersEl.addEventListener("focusin", e => { if (e.target.matches(":focus-visible")) bring(e.target.closest(".slot")); });
   $$("[data-turn-offer]").forEach(b => b.addEventListener("click", () => turnOffer(+b.dataset.turnOffer)));
-  $("#offer-pause").addEventListener("click", e => { reel.paused = setPaused(e.currentTarget, !reel.paused); });
   arrowKeys("#offers", turnOffer);
-  $("#offer-pause").hidden = still.matches;
 
   /* ---------- The moving clothesline ---------- */
   const lineEl = $("#washing-line");
@@ -763,6 +862,11 @@
       line.leanSpeed += ((want - line.lean) * 55 - line.leanSpeed * 4) * dt;
       line.lean += line.leanSpeed * dt;
       drawLine(now);
+      // The rush follows the line while it runs, then each swing back and forth until everything hangs still.
+      const run = Math.abs(line.speed) / 1300, swing = Math.abs(line.leanSpeed) / 110, past = Math.floor(line.pos / line.gap);
+      sound.sway("line", Math.max(run - .08, swing - .08), line.lean / 25);
+      if (past !== line.past && run > .12) sound.peg(run);
+      line.past = past;
     }
     requestAnimationFrame(moveLine);
   }
@@ -860,6 +964,7 @@
   // Clicking any bubble pops it: the skin bursts, droplets fly, and a new one floats up a little later.
   function pop(el, again) {
     const r = el.getBoundingClientRect();
+    sound("pop");
     el.classList.add("popped");
     setTimeout(() => { again(); el.classList.remove("popped"); }, 900);
     if (still.matches) return;
@@ -983,9 +1088,15 @@
     new ResizeObserver(drawLeaflet).observe(leaflet);
     const opener = new IntersectionObserver(([s]) => { if (s.isIntersecting) { opener.disconnect(); setFold(true); } }, { rootMargin: "0px 0px -22% 0px", threshold: .05 });
     opener.observe(leaflet);
-    foldBtn.addEventListener("click", () => setFold(!fold.open));
-    leaflet.addEventListener("click", () => { if (!fold.open) setFold(true); });
+    foldBtn.addEventListener("click", () => { sound("paper"); setFold(!fold.open); });
+    leaflet.addEventListener("click", () => { if (!fold.open) { sound("paper"); setFold(true); } });
   }
+
+  /* ---------- Sound on or off ---------- */
+  const soundBtn = $("#sound");
+  const showSound = () => { soundBtn.setAttribute("aria-pressed", sound.isOn()); soundBtn.title = sound.isOn() ? "Turn sounds off" : "Turn sounds on"; };
+  soundBtn.addEventListener("click", () => { sound.turn(!sound.isOn()); showSound(); sound("love"); });
+  showSound();
 
   /* ---------- Newsletter ---------- */
   $("#news").addEventListener("submit", e => {
