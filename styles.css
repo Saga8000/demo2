@@ -331,6 +331,11 @@ textarea { font: inherit; color: inherit; border: 1.5px solid #957A90; border-ra
 .bag-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .bag-items h3 { font-size: 1rem; line-height: 1.3; }
 .bag-items p { color: var(--plum-soft); font-size: .95rem; }
+.who { display: grid; gap: .35rem; padding: .8rem 1.5rem 1.2rem; }
+.who h3 { font: 400 1.4rem/1.2 var(--display); }
+.who label { margin-top: .4rem; font-weight: 600; }
+.who input, .who textarea { width: 100%; border: 1.5px solid #957A90; border-radius: 14px; background: #fff; color: inherit; font: inherit; font-size: 1rem; padding: .7rem .9rem; resize: vertical; }
+.who [aria-invalid] { border-color: #A8261A; box-shadow: 0 0 0 1px #A8261A; }
 .line-edit { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem; }
 .line-edit select { min-height: 40px; max-width: 100%; border: 1.5px solid #957A90; border-radius: 12px; background: rgb(255 255 255 / .8); padding: 0 .5rem; font-size: 1rem; }
 .line-edit .need { border-color: var(--plum); background: var(--butter); font-weight: 600; }

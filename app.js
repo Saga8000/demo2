@@ -560,7 +560,10 @@
   const okLine = l => l && l.qty > 0 && (l.id === BOX.id || (byId(l.id) && (!byId(l.id).colors || byId(l.id).colors.includes(l.color))));
   let bag = load("plumkin2-bag", []).filter(okLine);
   const gift = { on: false, note: "", ...load("plumkin2-gift", {}) };
-  let finished = false, sizeAsked = false; // sizeAsked: check out was pressed with a size missing
+  const who = { name: "", address: "", ...load("plumkin2-who", {}) }; // kept on this device for next time
+  const missing = () => bag.some(noSize) ? "size" : ["name", "address"].find(k => !who[k].trim());
+  const MISSING = { size: "Choose a size for the items marked above", name: "Enter your name", address: "Enter your delivery address" };
+  let finished = false, asked = false; // asked: check out was pressed with something missing
 
   function addLine(line) {
     const hit = bag.find(l => l.id === line.id && l.color === line.color && l.size === line.size);
@@ -589,7 +592,7 @@
     });
     const text = [`Hello Plumkin, I’d like to order:`, ...items,
       [`Subtotal: ${money(sub)}`, wrap && `Gift wrap: ${money(wrap)}`, `Delivery: ${ship ? money(ship) : "Free"}`, `*Total: ${money(total)}*`].filter(Boolean).join("\n"),
-      wrap && note && `Message for the card: ${note}`, "My name:\nDelivery address:"].filter(Boolean).join("\n\n");
+      wrap && note && `Message for the card: ${note}`, `Name: ${who.name.trim()}\nDelivery address:\n${who.address.trim()}`].filter(Boolean).join("\n\n");
     return `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(text)}`;
   }
   function renderBag() {
@@ -598,7 +601,7 @@
     badge("bag", count);
     $("#open-bag").setAttribute("aria-label", `Bag, ${count} ${count === 1 ? "item" : "items"}`);
     if (finished) {
-      body.innerHTML = `<div class="bag-msg"><img src="img/bear-rosy-s.webp" alt=""><h3>Press send in WhatsApp</h3><p>Your order is typed out in the chat. Add your name and address, then send it. You haven’t paid anything yet.</p><a class="btn" href="${esc(orderLink())}" target="_blank" rel="noopener">Open WhatsApp again</a><button class="btn btn-line" data-sent>I’ve sent it, empty my bag</button><button class="link" data-back>Back to my bag</button></div>`;
+      body.innerHTML = `<div class="bag-msg"><img src="img/bear-rosy-s.webp" alt=""><h3>Press send in WhatsApp</h3><p>Your order and address are typed out in the chat. Check them, then send. You haven’t paid anything yet.</p><a class="btn" href="${esc(orderLink())}" target="_blank" rel="noopener">Open WhatsApp again</a><button class="btn btn-line" data-sent>I’ve sent it, empty my bag</button><button class="link" data-back>Back to my bag</button></div>`;
       return;
     }
     if (!bag.length) {
@@ -607,7 +610,7 @@
     }
     const { sub, left, ship, wrap, total } = bagSums();
     const saving = bag.reduce((n, l) => n + lineInfo(l).saved, 0);
-    const pick = (i, key, label, options) => `<select data-line="${i}" data-key="${key}" aria-label="${label}" ${key === "size" && noSize(bag[i]) ? `class="need" ${sizeAsked ? 'aria-invalid="true"' : ""}` : ""}>${options}</select>`;
+    const pick = (i, key, label, options) => `<select data-line="${i}" data-key="${key}" aria-label="${label}" ${key === "size" && noSize(bag[i]) ? `class="need" ${asked ? 'aria-invalid="true"' : ""}` : ""}>${options}</select>`;
     const row = (l, i) => {
       const x = lineInfo(l), p = l.id !== BOX.id && byId(l.id);
       const colors = p && p.colors?.length > 1 && pick(i, "color", `Colour of ${x.name}`, p.colors.map(c => `<option value="${c}" ${c === l.color ? "selected" : ""}>${COLORS[c].name}</option>`).join(""));
@@ -621,12 +624,15 @@
       <div class="bag-scroll"><ul class="bag-items">${bag.map(row).join("")}</ul>
       <button class="btn btn-line add-more" data-more>Add more products</button>
       <div class="gift"><label class="check"><input type="checkbox" id="gift-on" ${gift.on ? "checked" : ""}><span>Gift wrap this order, ${money(GIFT_WRAP)}</span></label>
-      ${gift.on ? `<label for="gift-note">Message for the card</label><textarea id="gift-note" rows="2" maxlength="200">${esc(gift.note)}</textarea>` : ""}</div></div>
+      ${gift.on ? `<label for="gift-note">Message for the card</label><textarea id="gift-note" rows="2" maxlength="200">${esc(gift.note)}</textarea>` : ""}</div>
+      <div class="who"><h3>Delivery details</h3>
+      <label for="who-name">Name</label><input id="who-name" data-who="name" maxlength="60" autocomplete="name" required value="${esc(who.name)}" ${asked && !who.name.trim() ? 'aria-invalid="true"' : ""}>
+      <label for="who-address">Address, with PIN code</label><textarea id="who-address" data-who="address" rows="3" maxlength="300" autocomplete="street-address" required ${asked && !who.address.trim() ? 'aria-invalid="true"' : ""}>${esc(who.address)}</textarea></div></div>
       <div class="bag-foot"><div><span>Subtotal</span><span>${money(sub)}</span></div>${wrap ? `<div><span>Gift wrap</span><span>${money(wrap)}</span></div>` : ""}<div><span>Delivery</span><span>${ship ? money(ship) : "Free"}</span></div>
-      <div class="total"><span>Total</span><span>${money(total)}</span></div>${saving ? `<p class="saving">You’re saving ${money(saving)} with today’s offers</p>` : ""}<p class="size-note err" id="bag-err" role="alert">${sizeAsked && bag.some(noSize) ? "Choose a size for the items marked above" : ""}</p><a class="btn" data-checkout href="${esc(orderLink())}" target="_blank" rel="noopener">Check out on WhatsApp</a></div>`;
+      <div class="total"><span>Total</span><span>${money(total)}</span></div>${saving ? `<p class="saving">You’re saving ${money(saving)} with today’s offers</p>` : ""}<p class="size-note err" id="bag-err" role="alert">${asked && missing() ? MISSING[missing()] : ""}</p><a class="btn" data-checkout href="${esc(orderLink())}" target="_blank" rel="noopener">Check out on WhatsApp</a></div>`;
     body.querySelector(".bag-scroll").scrollTop = scrolled;
   }
-  function openBag() { finished = sizeAsked = false; renderBag(); bagEl.showModal(); }
+  function openBag() { finished = asked = false; renderBag(); bagEl.showModal(); }
   $("#open-bag").addEventListener("click", openBag);
   $("#bag-body").addEventListener("change", e => { if (e.target.id === "gift-on") { gift.on = e.target.checked; store("plumkin2-gift", gift); renderBag(); $(gift.on ? "#gift-note" : "#gift-on").focus(); } });
   $("#bag-body").addEventListener("change", e => {
@@ -638,6 +644,15 @@
     if (twin) { twin.qty += l.qty; bag.splice(line, 1); }
     saveBag();
     $(`#bag-body [data-line="${twin ? bag.indexOf(twin) : line}"][data-key="${key}"]`).focus();
+  });
+  $("#bag-body").addEventListener("input", e => {
+    const key = e.target.dataset.who;
+    if (!key) return;
+    who[key] = e.target.value;
+    store("plumkin2-who", who);
+    if (!asked) return;
+    e.target.toggleAttribute("aria-invalid", !who[key].trim());
+    $("#bag-err").textContent = missing() ? MISSING[missing()] : "";
   });
   $("#bag-body").addEventListener("input", e => { if (e.target.id === "gift-note") { gift.note = e.target.value; store("plumkin2-gift", gift); } });
   $("#bag-body").addEventListener("click", e => {
@@ -654,10 +669,10 @@
       bag.splice(e.target.dataset.out, 1); saveBag(); bagEl.querySelector("[data-close]").focus();
     } else if (e.target.closest("[data-more]")) {
       browse(bagEl);
-    } else if (e.target.closest("[data-checkout]") && bag.some(noSize)) {
+    } else if (e.target.closest("[data-checkout]") && missing()) {
       e.preventDefault();
       sound("error");
-      sizeAsked = true; renderBag(); $("#bag-body .need").focus();
+      asked = true; renderBag(); $({ size: "#bag-body .need", name: "#who-name", address: "#who-address" }[missing()]).focus();
     } else if (e.target.closest("[data-checkout]")) {
       sound("done");
       e.target.closest("a").href = orderLink(); // includes a card message typed just now
